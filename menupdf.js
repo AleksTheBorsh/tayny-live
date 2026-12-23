@@ -17,10 +17,14 @@
 */
 (function (W) {
   var PAGE_W = 595.28, PAGE_H = 841.89;
-  var ML = 57, MT = 50, MR = 42, MB = 46;            // слева 57pt = 2 см под сшиватель
+  var ML = 57, MR = 42, MB = 46;            // слева 57pt = 2 см под сшиватель
   var CW = Math.floor(PAGE_W - ML - MR);             // ширина содержимого и всех линеек (496)
   var BOTTOM = PAGE_H - MB;                          // нижняя граница поля набора
-  var GAP_CAT = 24;                                  // отступ перед следующей папкой на той же странице
+  // Краткое меню для папки в зале. Размеры в пунктах, поле под кольца одинаково в обоих форматах.
+  var SHORT = { top: 36, size: 14, en: 13, weight: 12, heading: 17, headingEn: 14,
+                line: 0.93, gap: 3.5, gapCat: 18, gapCol: 10 };
+  var FULL = { top: 50, size: 10.5, en: 9.5, weight: 9, heading: 14.5, headingEn: 12,
+               line: 1.05, gap: 6, gapCat: 24, gapCol: 16 };
   var MIN_IMG = 56;                                  // картинку ставим в пустоту не ниже этого (pt)
   // 🚩 гравюры в пустотах ВЫКЛЮЧЕНЫ по просьбе ресторана (30.11): «вариант без картинок».
   // Вернуть — true (или opts.images:true); вариант с картинками сохранён тегом pdf-s-kartinkami-2026-11-29.
@@ -112,36 +116,40 @@
   }
 
   // строки одного блюда; top — отступ над названием
-  function dishRows(it, mode, F, top) {
+  function dishRows(it, style, top) {
     var price = it.price != null ? it.price + ' ₽' : '';
     var right = [];   // выход — мельче и светлее, цена — жирно; одна строка, никогда не переносится
-    if (it.weight) right.push({ text: it.weight, fontSize: 9, bold: false, color: C.navy2 });
+    if (it.weight) right.push({ text: it.weight, fontSize: style.weight, bold: false, color: C.navy2 });
     if (price) {
-      if (right.length) right.push({ text: '  –  ', fontSize: 9, bold: false, color: C.navy2 });
-      right.push({ text: price, fontSize: 10.5, bold: true, color: C.navy });
+      if (right.length) right.push({ text: '  –  ', fontSize: style.weight, bold: false, color: C.navy2 });
+      right.push({ text: price, fontSize: style.size, bold: true, color: C.navy });
     }
     var left = [];
     if (isVeg(it)) left.push({ svg: LEAF, width: 11, height: 11, relativePosition: { x: -17, y: 1 } });
-    left.push({ text: it.name || '', fontSize: 10.5, bold: true, color: C.navy });
-    if (it.name_en) left.push({ text: it.name_en, fontSize: 9.5, color: C.navy2, margin: [0, 1, 0, 0] });
-    if (mode !== 'short') {
+    left.push({ text: it.name || '', fontSize: style.size, bold: true, color: C.navy });
+    var en = { text: it.name_en, fontSize: style.en, color: C.navy2 };
+    if (style === FULL) {
+      if (it.name_en) { en.margin = [0, 1, 0, 0]; left.push(en); }
       if (it.desc) left.push({ text: it.desc, fontSize: 8.5, color: C.soft, margin: [0, 3, 0, 0] });
       if (it.desc_en) left.push({ text: it.desc_en, fontSize: 8, color: C.faint, margin: [0, 1.5, 0, 0] });
       var ln = bjuLine(it.bju), al = (it.allergens || []).filter(function (a) { return !VEG.test(a); });
       if (al.length) ln += (ln ? '      ' : '') + 'Аллергены: ' + al.join(', ');
       if (ln) left.push({ text: ln, fontSize: 7.5, color: C.faint, margin: [0, 2.5, 0, 0] });
     }
-    return [{ margin: [0, top, 0, 0], columnGap: 16, columns: [
+    var rows = [{ margin: [0, top, 0, 0], columnGap: style.gapCol, columns: [
       { stack: left, width: '*' },
       // цена с выходом никогда не переносится — переносится длинное название
-      { text: right.length ? right : '', width: 'auto', noWrap: true, alignment: 'right', margin: [0, 1, 0, 0] }
+      { text: right.length ? right : '', width: 'auto', noWrap: true, alignment: 'right', margin: [0, style === SHORT ? 0 : 1, 0, 0] }
     ] }];
+    // Под строкой с ценой перевод может занять всю ширину листа.
+    if (style === SHORT && it.name_en) rows.push(en);
+    return rows;
   }
 
-  function catHead(ru, en, F) {
-    var h = [{ text: ru.toUpperCase(), font: F.head, fontSize: 14.5, characterSpacing: 0.6, color: C.navy, alignment: 'center' }];
-    if (en) h.push({ text: en.toUpperCase(), font: F.body, fontSize: 12, characterSpacing: 0.5, color: C.navy2, alignment: 'center', margin: [0, 1, 0, 0] });
-    h[h.length - 1].margin = [0, en ? 1 : 0, 0, 10];
+  function catHead(ru, en, F, style) {
+    var h = [{ text: ru.toUpperCase(), font: F.head, fontSize: style.heading, characterSpacing: 0.6, color: C.navy, alignment: 'center' }];
+    if (en) h.push({ text: en.toUpperCase(), font: F.body, fontSize: style.headingEn, characterSpacing: 0.5, color: C.navy2, alignment: 'center', margin: [0, 1, 0, 0] });
+    h[h.length - 1].margin = [0, en ? 1 : 0, 0, style === SHORT ? 7 : 10];
     return h;
   }
   function secHead(g, F, logo) {
@@ -156,7 +164,7 @@
 
   // Содержимое: [метка начала папки s:k] [блюдо (неразрывный блок)] [метка e:k:j] …
   // cats[k] = {title, sec, n, first}; plan.breaks — какие папки начинаются с новой страницы (из 1-го прохода)
-  function body(groups, mode, F, logo, plan, cats) {
+  function body(groups, style, F, logo, plan, cats) {
     var c = [], k = 0;
     groups.forEach(function (g, gi) {
       var pending = secHead(g, F, gi === 0 ? logo : null);  // заголовок раздела — приклеится к первому блюду
@@ -171,14 +179,14 @@
         // остальные — если 1-й проход решил, что целиком не влезают в остаток страницы
         var br = (first && gi > 0) || breakNext || (solo && !first) || !!(plan && plan.breaks[id]);
         c.push(mark(id, br ? { pageBreak: 'before' } : null));
-        var head = (cat.title && cat.title !== g.title) ? catHead(lastSeg(cat.title), catEn(cat), F) : [];
+        var head = (cat.title && cat.title !== g.title) ? catHead(lastSeg(cat.title), catEn(cat), F, style) : [];
         items.forEach(function (it, j) {
-          var rows = dishRows(it, mode, F, j === 0 ? 0 : 6);
+          var rows = dishRows(it, style, j === 0 ? 0 : style.gap);
           // 🚩 блюдо целиком — один неразрывный блок; заголовок папки (и раздела) склеен с ПЕРВЫМ блюдом
           if (j === 0) { rows = pending.concat(head, rows); pending = []; }
-          if (j < items.length - 1) rows.push(dots(6));
+          if (j < items.length - 1) rows.push(dots(style.gap));
           c.push({ stack: rows, unbreakable: true });
-          c.push(mark('e:' + k + ':' + j, j === items.length - 1 ? { margin: [0, 0, 0, GAP_CAT] } : null));
+          c.push(mark('e:' + k + ':' + j, j === items.length - 1 ? { margin: [0, 0, 0, style.gapCat] } : null));
         });
         breakNext = solo; first = false; k++;
       });
@@ -204,10 +212,10 @@
   // plan = {breaks, place, push} → 2-й проход (разрывы заданы явно, картинки фоном, реквизиты к низу)
   function build(groups, opts, plan, st) {
     opts = opts || {};
-    var mode = opts.mode === 'short' ? 'short' : 'full';
+    var style = opts.mode === 'short' ? SHORT : FULL, MT = style.top;
     var F = opts.fonts ? { body: 'Mont', head: 'MontH' } : { body: 'Roboto', head: 'Roboto' };
     var cats = [];
-    var content = body(groups || [], mode, F, opts.logo, plan, cats);
+    var content = body(groups || [], style, F, opts.logo, plan, cats);
     var hasVeg = (groups || []).some(function (g) { return (g.categories || []).some(function (c) { return (c.items || []).some(isVeg); }); });
     content.push(mark('r:s'));
     if (plan && (plan.push > 0 || plan.pushBreak))
@@ -223,7 +231,7 @@
       while (cats[e + 1] && cats[e + 1].sec === ct.sec && cats[e + 1].root === ct.root) e++;
       ct.end = e;
     });
-    if (st) st.cats = cats;
+    if (st) { st.cats = cats; st.top = MT; }
     var dd = {
       pageSize: 'A4', pageMargins: [ML, MT, MR, MB],
       background: function (page) {
@@ -234,7 +242,7 @@
       },
       content: content,
       footer: function (cur, tot) { return { text: cur + ' / ' + tot, font: F.body, fontSize: 8, color: C.pager, alignment: 'center', margin: [0, 8, 0, 0] }; },
-      defaultStyle: { font: F.body, lineHeight: 1.05 }
+      defaultStyle: { font: F.body, lineHeight: style.line }
     };
     if (!plan && st) {
       st.rec = {}; st.breaks = {}; st.famBreak = {};
@@ -286,7 +294,7 @@
 
   // по координатам меток 1-го прохода: где пустота и какую картинку туда поставить
   function makePlan(st, idx) {
-    var rec = st.rec, cats = st.cats || [], pages = {};
+    var rec = st.rec, cats = st.cats || [], pages = {}, MT = st.top;
     Object.keys(rec).forEach(function (id) {
       if (id.charAt(0) !== 'e') return;
       var p = rec[id], pg = pages[p.pageNumber] || (pages[p.pageNumber] = { bottom: 0, k: 0 });
