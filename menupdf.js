@@ -169,27 +169,44 @@
     groups.forEach(function (g, gi) {
       var pending = secHead(g, F, gi === 0 ? logo : null);  // заголовок раздела — приклеится к первому блюду
       var first = true, breakNext = false;
-      (g.categories || []).forEach(function (cat) {
-        var items = cat.items || [];
-        if (!items.length) return;
-        var solo = isSolo(cat.title), id = 's:' + k;
+      var main = style === SHORT && g.title === 'Основное меню';
+      var categories = (g.categories || []).filter(function (cat) { return cat.items && cat.items.length; });
+      categories.forEach(function (cat, i) {
+        var cold = main && cat.title === 'Холодные закуски';
+        var pair = main && cat.title === 'Пельмени и вареники' &&
+                   categories[i + 1] && categories[i + 1].title === 'Гарниры';
+        if (cold && cat.items.length > 1) {
+          // Два самостоятельных листа с одинаковой шапкой. Сортировку из админки сохраняем.
+          var cut = Math.ceil(cat.items.length / 2);
+          addCategory(cat, cat.items.slice(0, cut), true, true);
+          addCategory(cat, cat.items.slice(cut), true, true);
+        } else {
+          var solo = cold || isSolo(cat.title);
+          addCategory(cat, cat.items, solo || pair, solo);
+        }
+      });
+      function addCategory(cat, items, newPage, endPage) {
+        var id = 's:' + k;
+        // На отдельных листах холодных закусок оставляем больше воздуха между блюдами.
+        var gap = main && cat.title === 'Холодные закуски' && items.length <= 10 ? 10 : style.gap;
+        var gapCat = main && cat.title === 'Горячие закуски' ? 10 : style.gapCat;
         cats[k] = { title: lastSeg(cat.title), sec: g.title, n: items.length, first: first,
                     root: String(cat.title || '').split(' · ')[0] };
         // новая страница: раздел (кроме первого), «одиночная» папка и папка после неё — всегда;
         // остальные — если 1-й проход решил, что целиком не влезают в остаток страницы
-        var br = (first && gi > 0) || breakNext || (solo && !first) || !!(plan && plan.breaks[id]);
+        var br = (first && gi > 0) || breakNext || (newPage && !first) || !!(plan && plan.breaks[id]);
         c.push(mark(id, br ? { pageBreak: 'before' } : null));
         var head = (cat.title && cat.title !== g.title) ? catHead(lastSeg(cat.title), catEn(cat), F, style) : [];
         items.forEach(function (it, j) {
-          var rows = dishRows(it, style, j === 0 ? 0 : style.gap);
+          var rows = dishRows(it, style, j === 0 ? 0 : gap);
           // 🚩 блюдо целиком — один неразрывный блок; заголовок папки (и раздела) склеен с ПЕРВЫМ блюдом
           if (j === 0) { rows = pending.concat(head, rows); pending = []; }
-          if (j < items.length - 1) rows.push(dots(style.gap));
+          if (j < items.length - 1) rows.push(dots(gap));
           c.push({ stack: rows, unbreakable: true });
-          c.push(mark('e:' + k + ':' + j, j === items.length - 1 ? { margin: [0, 0, 0, style.gapCat] } : null));
+          c.push(mark('e:' + k + ':' + j, j === items.length - 1 ? { margin: [0, 0, 0, gapCat] } : null));
         });
-        breakNext = solo; first = false; k++;
-      });
+        breakNext = endPage; first = false; k++;
+      }
       if (pending.length) c = c.concat(pending);   // раздел без блюд — просто заголовок
     });
     return c;
